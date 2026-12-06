@@ -55,6 +55,7 @@
     "vitest": "5.1.0"
   },
   "overrides": {
+    "ws@8.21.0": "^8.23.1",
     "uuid": "^14.0.0",
     "minimatch": "^11.0.5",
     "vite": "npm:@voidzero-dev/vite-plus-core@8.3.8000",
