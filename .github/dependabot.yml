@@ -8,6 +8,67 @@ updates:
       day: "saturday"
       time: "07:00"
       timezone: "Asia/Tokyo"
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore"
+      include: "scope"
     groups:
       all-actions:
-        patterns: [ "*" ]
+        applies-to: version-updates
+        patterns:
+          - "*"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "saturday"
+      time: "07:00"
+      timezone: "Asia/Tokyo"
+    # Keep cooldown in Dependabot rather than `.npmrc` (`min-release-age`) so
+    # urgent Dependabot security updates are not blocked with npm ETARGET errors.
+    cooldown:
+      default-days: 3
+    versioning-strategy: "increase"
+    open-pull-requests-limit: 10
+    commit-message:
+      prefix: "chore"
+      include: "scope"
+    # Vite+ pins @voidzero-dev/vite-plus-core (aliased as vite), vitest, and
+    # @vitest/* in lockstep (also mirrored in package.json overrides). Ignore
+    # them here so Dependabot does not bump them independently of vite-plus;
+    # sync them when updating vite-plus (e.g., via `vp migrate`).
+    ignore:
+      - dependency-name: "vite"
+      - dependency-name: "@voidzero-dev/vite-plus-*"
+      - dependency-name: "vitest"
+      - dependency-name: "@vitest/*"
+    groups:
+      # Cloudflare tooling is currently on RC versions and moves together.
+      cloudflare:
+        applies-to: version-updates
+        patterns:
+          - "cf"
+          - "@cloudflare/*"
+      production-dependencies:
+        applies-to: version-updates
+        dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
+        patterns:
+          - "*"
+      development-dependencies:
+        applies-to: version-updates
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "vite-plus"
+          - "cf"
+          - "@cloudflare/*"
