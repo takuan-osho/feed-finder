@@ -39,17 +39,16 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
+    # Vite+ pins @voidzero-dev/vite-plus-core (aliased as vite), vitest, and
+    # @vitest/* in lockstep (also mirrored in package.json overrides). Ignore
+    # them here so Dependabot does not bump them independently of vite-plus;
+    # sync them when updating vite-plus (e.g., via `vp migrate`).
+    ignore:
+      - dependency-name: "vite"
+      - dependency-name: "@voidzero-dev/vite-plus-*"
+      - dependency-name: "vitest"
+      - dependency-name: "@vitest/*"
     groups:
-      # Vite+ pins vite-plus, @voidzero-dev/vite-plus-core (aliased as vite),
-      # vitest, and @vitest/* in lockstep (also referenced in package.json overrides).
-      vite-plus:
-        applies-to: version-updates
-        patterns:
-          - "vite-plus"
-          - "@voidzero-dev/vite-plus-*"
-          - "vite"
-          - "vitest"
-          - "@vitest/*"
       # Cloudflare tooling is currently on RC versions and moves together.
       cloudflare:
         applies-to: version-updates
@@ -74,9 +73,5 @@ updates:
           - "*"
         exclude-patterns:
           - "vite-plus"
-          - "@voidzero-dev/vite-plus-*"
-          - "vite"
-          - "vitest"
-          - "@vitest/*"
           - "cf"
           - "@cloudflare/*"
