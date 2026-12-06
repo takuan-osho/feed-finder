@@ -9,7 +9,7 @@ updates:
       time: "07:00"
       timezone: "Asia/Tokyo"
     cooldown:
-      default-days: 7
+      default-days: 3
     open-pull-requests-limit: 5
     commit-message:
       prefix: "chore"
@@ -30,10 +30,7 @@ updates:
     # Keep cooldown in Dependabot rather than `.npmrc` (`min-release-age`) so
     # urgent Dependabot security updates are not blocked with npm ETARGET errors.
     cooldown:
-      default-days: 7
-      semver-patch-days: 7
-      semver-minor-days: 7
-      semver-major-days: 14
+      default-days: 3
     versioning-strategy: "increase"
     open-pull-requests-limit: 10
     commit-message:
