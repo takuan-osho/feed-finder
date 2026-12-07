@@ -9,9 +9,6 @@
     <meta name="description" content="RSS / Atom Feed Discovery - Enter a website URL to automatically discover its RSS and Atom feeds">
     <meta name="theme-color" content="#f8fafc">
 
-    <!-- Preload critical resources -->
-    <link rel="modulepreload" href="/src/main.tsx">
-
     <!-- Theme bootstrap: an external file because the CSP (public/_headers) forbids inline scripts -->
     <script src="/theme-init.js"></script>
 
@@ -37,6 +34,11 @@
       }
       /* Loading state */
       .loading-skeleton {
+        position: fixed;
+        top: 0;
+        z-index: 9999;
+        width: 100%;
+        height: 4px;
         background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
         background-size: 200% 100%;
         animation: loading 1.5s infinite;
@@ -57,7 +59,7 @@
   <body>
     <div id="root">
       <!-- Loading fallback -->
-      <div class="loading-skeleton" style="width: 100%; height: 4px; position: fixed; top: 0; z-index: 9999;"></div>
+      <div class="loading-skeleton"></div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
