@@ -59,3 +59,9 @@ export const MAX_REDIRECTS = 5;
  * Larger bodies are truncated (feed <link> tags live in <head>).
  */
 export const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+/**
+ * Limits on discovered feeds and metadata returned to clients
+ */
+export const MAX_DISCOVERED_FEEDS = 50;
+export const MAX_FEED_TITLE_LENGTH = 200;

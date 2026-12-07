@@ -8,7 +8,7 @@ vi.mock("../validation/url", () => ({
 }));
 
 vi.mock("../net/fetch", () => ({
-  fetchText: vi.fn(),
+  fetchTextWithUrl: vi.fn(),
 }));
 
 vi.mock("./html", () => ({
@@ -21,13 +21,13 @@ vi.mock("./commonPaths", () => ({
 
 import { err, errAsync, ok, okAsync, ResultAsync } from "neverthrow";
 
-import { fetchText } from "../net/fetch";
+import { fetchTextWithUrl } from "../net/fetch";
 import { validateTargetUrl } from "../validation/url";
 import { tryCommonPaths } from "./commonPaths";
 import { findMetaFeeds } from "./html";
 
 const mockValidateTargetUrl = vi.mocked(validateTargetUrl);
-const mockFetchText = vi.mocked(fetchText);
+const mockFetchText = vi.mocked(fetchTextWithUrl);
 const mockFindMetaFeeds = vi.mocked(findMetaFeeds);
 const mockTryCommonPaths = vi.mocked(tryCommonPaths);
 
@@ -43,7 +43,9 @@ describe("discovery/index", () => {
       mockValidateTargetUrl.mockReturnValue(ok(validUrl));
 
       // Mock successful bounded HTML fetch
-      mockFetchText.mockReturnValue(okAsync("<html></html>"));
+      mockFetchText.mockReturnValue(
+        okAsync({ text: "<html></html>", finalUrl: "https://example.com/" }),
+      );
 
       // Mock feed discovery methods
       const metaFeeds = [
@@ -137,12 +139,53 @@ describe("discovery/index", () => {
         expect(result.value[0]).toEqual(commonFeeds[0]);
       }
 
-      expect(mockTryCommonPaths).toHaveBeenCalledTimes(2); // Called in parallel and in fallback
+      expect(mockTryCommonPaths).toHaveBeenCalledTimes(1); // Not called twice!
+    });
+
+    it("should propagate HTML error when HTML fetch fails and no common-path feeds exist", async () => {
+      mockValidateTargetUrl.mockReturnValue(ok(validUrl));
+
+      const fetchError = {
+        type: "FETCH_FAILED" as const,
+        message: "HTTP 404",
+        status: 404,
+      };
+      mockFetchText.mockReturnValue(errAsync(fetchError));
+      mockTryCommonPaths.mockReturnValue(okAsync([]));
+
+      const result = await discoverFeeds("https://example.com");
+
+      expect(result.isErr()).toBe(true);
+      if (result.isErr()) {
+        expect(result.error).toEqual(fetchError);
+      }
+      expect(mockTryCommonPaths).toHaveBeenCalledTimes(1);
+    });
+
+    it("should pass redirected finalUrl to findMetaFeeds", async () => {
+      mockValidateTargetUrl.mockReturnValue(ok(validUrl));
+      mockFetchText.mockReturnValue(
+        okAsync({
+          text: "<html></html>",
+          finalUrl: "https://blog.example.com/posts/",
+        }),
+      );
+      mockFindMetaFeeds.mockReturnValue([]);
+      mockTryCommonPaths.mockReturnValue(okAsync([]));
+
+      await discoverFeeds("https://example.com");
+
+      expect(mockFindMetaFeeds).toHaveBeenCalledWith(
+        "<html></html>",
+        "https://blog.example.com/posts/",
+      );
     });
 
     it("should deduplicate feeds with same URL", async () => {
       mockValidateTargetUrl.mockReturnValue(ok(validUrl));
-      mockFetchText.mockReturnValue(okAsync("<html></html>"));
+      mockFetchText.mockReturnValue(
+        okAsync({ text: "<html></html>", finalUrl: "https://example.com/" }),
+      );
 
       // Both methods return the same feed URL
       const duplicateFeedUrl = "https://example.com/feed.xml";
@@ -213,8 +256,10 @@ describe("discovery/index", () => {
 
     it("should skip meta-tag parsing for non-text responses", async () => {
       mockValidateTargetUrl.mockReturnValue(ok(validUrl));
-      // fetchText returns null when Content-Type is clearly not text
-      mockFetchText.mockReturnValue(okAsync(null));
+      // fetchTextWithUrl returns null text when Content-Type is clearly not text
+      mockFetchText.mockReturnValue(
+        okAsync({ text: null, finalUrl: "https://example.com/" }),
+      );
 
       const commonFeeds = [
         {

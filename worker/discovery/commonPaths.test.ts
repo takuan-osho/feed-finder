@@ -9,18 +9,21 @@ vi.mock("../validation/url", () => ({
 }));
 
 vi.mock("../net/fetch", () => ({
-  safeFetch: vi.fn(),
+  safeFetchWithUrl: vi.fn(),
 }));
 
-import { safeFetch } from "../net/fetch";
+import { safeFetchWithUrl } from "../net/fetch";
 import { validateTargetUrl } from "../validation/url";
 
 const mockValidateTargetUrl = vi.mocked(validateTargetUrl);
-const mockSafeFetch = vi.mocked(safeFetch);
+const mockSafeFetch = vi.mocked(safeFetchWithUrl);
+
+const okFetchResult = (response: Response, finalUrl = "https://example.com") =>
+  ResultAsync.fromSafePromise(Promise.resolve({ response, finalUrl }));
 
 describe("discovery/commonPaths", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
   });
 
   describe("tryCommonPaths", () => {
@@ -44,7 +47,7 @@ describe("discovery/commonPaths", () => {
         },
       });
       mockSafeFetch.mockReturnValue(
-        ResultAsync.fromSafePromise(Promise.resolve(mockResponse)),
+        okFetchResult(mockResponse, "https://example.com/feed"),
       );
 
       const result = await tryCommonPaths(baseUrl);
@@ -80,7 +83,7 @@ describe("discovery/commonPaths", () => {
         },
       });
       mockSafeFetch.mockReturnValue(
-        ResultAsync.fromSafePromise(Promise.resolve(mockResponse)),
+        okFetchResult(mockResponse, "https://example.com/atom.xml"),
       );
 
       const result = await tryCommonPaths(baseUrl);
@@ -102,6 +105,9 @@ describe("discovery/commonPaths", () => {
         "/index.xml",
       ];
 
+      mockValidateTargetUrl.mockReturnValue(
+        err({ type: "INVALID_URL_FORMAT", message: "Invalid" }),
+      );
       // Mock validation success for all paths
       commonPaths.forEach((path) => {
         const validUrl = new URL(`https://example.com${path}`);
@@ -109,14 +115,16 @@ describe("discovery/commonPaths", () => {
       });
 
       // Mock all HEAD requests to return valid RSS feeds
-      const mockResponse = new Response(null, {
-        status: 200,
-        headers: {
-          "content-type": "application/rss+xml",
-        },
-      });
-      mockSafeFetch.mockReturnValue(
-        ResultAsync.fromSafePromise(Promise.resolve(mockResponse)),
+      mockSafeFetch.mockImplementation((url: string) =>
+        okFetchResult(
+          new Response(null, {
+            status: 200,
+            headers: {
+              "content-type": "application/rss+xml",
+            },
+          }),
+          url,
+        ),
       );
 
       const result = await tryCommonPaths(baseUrl);
@@ -151,7 +159,7 @@ describe("discovery/commonPaths", () => {
         },
       });
       mockSafeFetch.mockReturnValue(
-        ResultAsync.fromSafePromise(Promise.resolve(mockResponse)),
+        okFetchResult(mockResponse, "https://example.com/feed"),
       );
 
       const result = await tryCommonPaths(baseUrl);
@@ -220,7 +228,7 @@ describe("discovery/commonPaths", () => {
         headers: {},
       });
       mockSafeFetch.mockReturnValue(
-        ResultAsync.fromSafePromise(Promise.resolve(mockResponse)),
+        okFetchResult(mockResponse, "https://example.com/feed"),
       );
 
       const result = await tryCommonPaths(baseUrl);
@@ -247,7 +255,7 @@ describe("discovery/commonPaths", () => {
         },
       });
       mockSafeFetch.mockReturnValue(
-        ResultAsync.fromSafePromise(Promise.resolve(mockResponse)),
+        okFetchResult(mockResponse, "https://example.com/feed.xml"),
       );
 
       const result = await tryCommonPaths(baseUrl);
@@ -271,19 +279,24 @@ describe("discovery/commonPaths", () => {
         "/index.xml",
       ];
 
+      mockValidateTargetUrl.mockReturnValue(
+        err({ type: "INVALID_URL_FORMAT", message: "Invalid" }),
+      );
       commonPaths.forEach((path) => {
         const validUrl = new URL(`https://example.com${path}`);
         mockValidateTargetUrl.mockReturnValueOnce(ok(validUrl));
       });
 
-      const mockResponse = new Response(null, {
-        status: 200,
-        headers: {
-          "content-type": "application/rss+xml",
-        },
-      });
-      mockSafeFetch.mockReturnValue(
-        ResultAsync.fromSafePromise(Promise.resolve(mockResponse)),
+      mockSafeFetch.mockImplementation((url: string) =>
+        okFetchResult(
+          new Response(null, {
+            status: 200,
+            headers: {
+              "content-type": "application/rss+xml",
+            },
+          }),
+          url,
+        ),
       );
 
       const result = await tryCommonPaths("https://example.com");
@@ -322,7 +335,7 @@ describe("discovery/commonPaths", () => {
       // Set up safeFetch mock to succeed for the feed path
       mockSafeFetch.mockImplementation((url: string) => {
         if (url === feedUrl) {
-          return ResultAsync.fromSafePromise(Promise.resolve(mockFeedResponse));
+          return okFetchResult(mockFeedResponse, feedUrl);
         }
         // All other paths should fail
         const error = { type: "FETCH_FAILED", message: "Not found" } as const;
@@ -338,6 +351,70 @@ describe("discovery/commonPaths", () => {
         expect(feeds[0].url).toBe(feedUrl);
         expect(feeds[0].type).toBe("RSS");
         expect(feeds[0].title).toBe("feed/ feed");
+      }
+    });
+
+    it("should deduplicate identical root and relative URLs before fetching", async () => {
+      mockValidateTargetUrl.mockImplementation((url: string) =>
+        ok(new URL(url)),
+      );
+      mockSafeFetch.mockImplementation((url: string) =>
+        okFetchResult(
+          new Response(null, {
+            status: 200,
+            headers: { "content-type": "application/rss+xml" },
+          }),
+          url,
+        ),
+      );
+
+      const result = await tryCommonPaths("https://example.com/");
+
+      expect(result.isOk()).toBe(true);
+      // 7 root paths + 7 relative paths with 4 overlapping (.xml) = 10 unique URLs
+      expect(mockSafeFetch).toHaveBeenCalledTimes(10);
+      if (result.isOk()) {
+        expect(result.value).toHaveLength(10);
+      }
+    });
+
+    it("should detect uppercase Application/Atom+XML as Atom and reject non-feed XML subtypes", async () => {
+      mockValidateTargetUrl
+        .mockReturnValueOnce(ok(new URL("https://example.com/atom.xml")))
+        .mockReturnValueOnce(ok(new URL("https://example.com/other.xml")))
+        .mockReturnValue(
+          err({ type: "INVALID_URL_FORMAT", message: "Invalid" }),
+        );
+
+      mockSafeFetch
+        .mockReturnValueOnce(
+          okFetchResult(
+            new Response(null, {
+              status: 200,
+              headers: {
+                "content-type": "Application/Atom+XML; charset=utf-8",
+              },
+            }),
+            "https://cdn.example.com/atom.xml",
+          ),
+        )
+        .mockReturnValueOnce(
+          okFetchResult(
+            new Response(null, {
+              status: 200,
+              headers: { "content-type": "text/xml-external-parsed-entity" },
+            }),
+            "https://example.com/other.xml",
+          ),
+        );
+
+      const result = await tryCommonPaths("https://example.com");
+
+      expect(result.isOk()).toBe(true);
+      if (result.isOk()) {
+        expect(result.value).toHaveLength(1);
+        expect(result.value[0].url).toBe("https://cdn.example.com/atom.xml");
+        expect(result.value[0].type).toBe("Atom");
       }
     });
   });

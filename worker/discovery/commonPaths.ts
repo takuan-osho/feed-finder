@@ -1,6 +1,7 @@
 import { ok, Result, ResultAsync } from "neverthrow";
 
-import { safeFetch } from "../net/fetch";
+import { MAX_DISCOVERED_FEEDS, SUPPORTED_FEED_TYPES } from "../config";
+import { safeFetchWithUrl } from "../net/fetch";
 import type { FeedDiscoveryError, FeedResult } from "../types";
 import { validateTargetUrl } from "../validation/url";
 
@@ -34,7 +35,8 @@ export function tryCommonPaths(
 
   const commonPaths = [...rootPaths, ...relativePaths];
 
-  // Create all feed URLs first and filter valid ones
+  // Create all feed URLs first, deduplicate, and filter valid ones
+  const seenUrls = new Set<string>();
   const validFeedUrls = commonPaths
     .map((path) => {
       const urlResult = Result.fromThrowable(
@@ -46,37 +48,52 @@ export function tryCommonPaths(
 
       const feedUrl = urlResult.value;
       const validation = validateTargetUrl(feedUrl);
-      return validation.isOk() ? { path, url: validation.value.href } : null;
+      if (validation.isErr()) return null;
+
+      const normalizedHref = validation.value.href;
+      if (seenUrls.has(normalizedHref)) return null;
+      seenUrls.add(normalizedHref);
+
+      return { path, url: normalizedHref };
     })
     .filter((item): item is { path: string; url: string } => item !== null);
 
-  // Process all valid URLs in parallel using Promise.all()
-  // Use HEAD requests for efficient content-type checking
-  const feedPromises = validFeedUrls.map(
-    ({ path, url }) =>
-      safeFetch(url, { method: "HEAD" })
-        .map((response) => {
-          const contentType = response.headers.get("content-type") || "";
-          // More specific content-type checking to reduce false positives
-          const isFeed =
-            /^(application\/(rss|atom|rdf)\+xml|text\/xml|application\/xml)/.test(
-              contentType.toLowerCase(),
-            );
+  // Process all valid URLs in parallel using HEAD requests
+  const feedPromises = validFeedUrls.map(({ path, url }) =>
+    safeFetchWithUrl(url, { method: "HEAD" })
+      .map(({ response, finalUrl }) => {
+        response.body?.cancel().catch(() => {});
+        const rawContentType = response.headers.get("content-type") || "";
+        const mediaType =
+          rawContentType.split(";")[0]?.trim().toLowerCase() ?? "";
 
-          if (isFeed) {
-            return {
-              url,
-              title: `${path} feed`,
-              type: contentType.includes("atom") ? "Atom" : "RSS",
-              discoveryMethod: "common-path",
-            } as FeedResult;
-          }
-          return null;
-        })
-        .orElse(() => ok(null)), // Convert errors to null (failed attempts are ok)
+        if (SUPPORTED_FEED_TYPES.includes(mediaType)) {
+          return {
+            url: finalUrl,
+            title: `${path} feed`,
+            type: mediaType.includes("atom") ? "Atom" : "RSS",
+            discoveryMethod: "common-path",
+          } as FeedResult;
+        }
+        return null;
+      })
+      .orElse(() => ok(null)),
   );
 
-  return ResultAsync.combine(feedPromises).map((results) =>
-    results.filter((feed): feed is FeedResult => feed !== null),
-  );
+  return ResultAsync.combine(feedPromises).map((results) => {
+    const feeds: FeedResult[] = [];
+    const foundFinalUrls = new Set<string>();
+
+    for (const feed of results) {
+      if (feed && !foundFinalUrls.has(feed.url)) {
+        foundFinalUrls.add(feed.url);
+        feeds.push(feed);
+        if (feeds.length >= MAX_DISCOVERED_FEEDS) {
+          break;
+        }
+      }
+    }
+
+    return feeds;
+  });
 }

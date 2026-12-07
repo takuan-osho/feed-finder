@@ -3,21 +3,66 @@ import { parse } from "node-html-parser";
 
 import {
   DEFAULT_FEED_TITLE,
+  MAX_DISCOVERED_FEEDS,
+  MAX_FEED_TITLE_LENGTH,
   MAX_LINK_TAG_LENGTH,
   SUPPORTED_FEED_TYPES,
 } from "../config";
 import type { FeedResult } from "../types";
+import { validateTargetUrl } from "../validation/url";
 
 /**
- * URL schemes a discovered feed URL may use.
- * The target page controls the `href` value, so schemes such as `javascript:`
- * or `data:` must never reach the client, where the URL is opened in a new tab.
+ * Strip ASCII control characters, collapse whitespace, and cap title length.
  */
-const ALLOWED_FEED_URL_PROTOCOLS = ["http:", "https:"];
+function sanitizeFeedTitle(rawTitle: string | null | undefined): string {
+  if (!rawTitle) {
+    return DEFAULT_FEED_TITLE;
+  }
+
+  let normalized = "";
+  let prevSpace = true;
+  for (let i = 0; i < rawTitle.length; i++) {
+    const code = rawTitle.charCodeAt(i);
+    const isControlOrSpace = code <= 0x20 || code === 0x7f;
+    if (isControlOrSpace) {
+      if (!prevSpace) {
+        normalized += " ";
+        prevSpace = true;
+      }
+    } else {
+      normalized += rawTitle[i];
+      prevSpace = false;
+    }
+  }
+
+  const trimmed = normalized.trim();
+  if (!trimmed) {
+    return DEFAULT_FEED_TITLE;
+  }
+
+  return trimmed.length > MAX_FEED_TITLE_LENGTH
+    ? trimmed.slice(0, MAX_FEED_TITLE_LENGTH)
+    : trimmed;
+}
+
+/**
+ * Slice HTML up to the closing </head> tag when present so large document
+ * bodies do not incur unnecessary DOM parsing cost.
+ */
+function extractHeadSlice(html: string): string {
+  const headCloseRegex = /<\/head\s*>/gi;
+  let lastEnd = -1;
+  let match: RegExpExecArray | null;
+  while ((match = headCloseRegex.exec(html)) !== null) {
+    lastEnd = match.index + match[0].length;
+  }
+  return lastEnd !== -1 ? html.slice(0, lastEnd) : html;
+}
 
 /**
  * Resolve a feed link `href` against the page URL.
- * Returns null for invalid URLs and for URLs with a non-HTTP(S) scheme.
+ * Returns null for invalid URLs and for URLs blocked by SSRF policy
+ * (non-HTTP(S), credentials, localhost, private IPs, disallowed ports).
  */
 export function resolveFeedUrl(href: string, baseUrl: string): string | null {
   const urlResult = Result.fromThrowable(
@@ -29,9 +74,8 @@ export function resolveFeedUrl(href: string, baseUrl: string): string | null {
     return null;
   }
 
-  return ALLOWED_FEED_URL_PROTOCOLS.includes(urlResult.value.protocol)
-    ? urlResult.value.href
-    : null;
+  const validated = validateTargetUrl(urlResult.value.href);
+  return validated.isOk() ? validated.value.href : null;
 }
 
 /**
@@ -206,6 +250,14 @@ function parseLinkSection(
   feedTypes: string[],
   baseUrl: string,
 ): FeedResult | null {
+  // Reject non-<link> tags whose prefix happens to start with "<link" (e.g. <linkedin>)
+  if (
+    section.length === 0 ||
+    (!isHtmlWhitespace(section[0]) && section[0] !== "/")
+  ) {
+    return null;
+  }
+
   const endIndex = section.indexOf(">");
 
   // Security: Limit maximum tag length to prevent DoS attacks
@@ -233,7 +285,7 @@ function parseLinkSection(
 
   return {
     url: feedUrl,
-    title: feedInfo.title || DEFAULT_FEED_TITLE,
+    title: sanitizeFeedTitle(feedInfo.title),
     type: feedInfo.type.includes("atom") ? "Atom" : "RSS",
     discoveryMethod: "meta-tag",
   };
@@ -252,6 +304,9 @@ export function findMetaFeedsWithStringParsing(
   // Helper function to process link sections
   const processLinkSections = (linkSections: string[]) => {
     for (let i = 1; i < linkSections.length; i++) {
+      if (feeds.length >= MAX_DISCOVERED_FEEDS) {
+        break;
+      }
       const feed = parseLinkSection(
         linkSections[i],
         SUPPORTED_FEED_TYPES,
@@ -265,7 +320,7 @@ export function findMetaFeedsWithStringParsing(
   };
 
   // Split HTML by <link tags (case insensitive) to find potential feed links
-  const linkSections = html.split(/<link/gi);
+  const linkSections = extractHeadSlice(html).split(/<link/gi);
   processLinkSections(linkSections);
 
   return feeds;
@@ -276,15 +331,20 @@ export function findMetaFeedsWithStringParsing(
  */
 export function findMetaFeeds(html: string, baseUrl: string): FeedResult[] {
   const feeds: FeedResult[] = [];
+  const foundUrls = new Set<string>();
 
   try {
-    // Parse HTML using node-html-parser for maintainability and security
-    const doc = parse(html);
+    // Parse only up to </head> when present for fast extraction
+    const doc = parse(extractHeadSlice(html));
 
     // Find all link elements with CSS selector
     const linkElements = doc.querySelectorAll("link");
 
     for (const link of linkElements) {
+      if (feeds.length >= MAX_DISCOVERED_FEEDS) {
+        break;
+      }
+
       const rel = link.getAttribute("rel");
       const type = link.getAttribute("type");
       const href = link.getAttribute("href");
@@ -299,12 +359,13 @@ export function findMetaFeeds(html: string, baseUrl: string): FeedResult[] {
       ) {
         // Skip invalid URLs and non-HTTP(S) schemes
         const feedUrl = resolveFeedUrl(href, baseUrl);
-        if (!feedUrl) {
+        if (!feedUrl || foundUrls.has(feedUrl)) {
           continue;
         }
 
+        foundUrls.add(feedUrl);
         feeds.push({
-          title: title || DEFAULT_FEED_TITLE,
+          title: sanitizeFeedTitle(title),
           url: feedUrl,
           type: extractFeedTypeTitle(type),
           discoveryMethod: "meta-tag" as const,

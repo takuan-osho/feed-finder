@@ -187,7 +187,10 @@ describe("discovery/html", () => {
       ["vbscript:", "vbscript:msgbox(1)"],
       ["file:", "file:///etc/passwd"],
       ["ftp:", "ftp://example.com/feed.xml"],
-    ])("should skip feed links with a %s URL scheme", (_label, href) => {
+      ["localhost:", "http://localhost/feed.xml"],
+      ["private IP:", "http://169.254.169.254/latest/meta-data/"],
+      ["credentials:", "https://user:pass@example.com/feed.xml"],
+    ])("should skip feed links with a %s URL", (_label, href) => {
       const html = `
         <html>
           <head>
@@ -314,6 +317,63 @@ describe("discovery/html", () => {
       expect(result[0].url).toBe("https://example.com/valid-feed.xml");
     });
 
+    it("should deduplicate identical feed URLs in findMetaFeeds", () => {
+      const html = `
+        <html>
+          <head>
+            <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="First">
+            <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="Duplicate">
+          </head>
+        </html>
+      `;
+
+      const result = findMetaFeeds(html, baseUrl);
+
+      expect(result).toHaveLength(1);
+      expect(result[0].title).toBe("First");
+    });
+
+    it("should sanitize control characters and cap title length", () => {
+      const longTitle = "Feed\n\tTitle\x00" + "a".repeat(250);
+      const html = `
+        <html>
+          <head>
+            <link rel="alternate" type="application/rss+xml" href="/feed.xml" title="${longTitle}">
+          </head>
+        </html>
+      `;
+
+      const result = findMetaFeeds(html, baseUrl);
+
+      expect(result).toHaveLength(1);
+      expect(result[0].title).toHaveLength(200);
+      expect(result[0].title?.startsWith("Feed Title")).toBe(true);
+    });
+
+    it("should slice at </head> so huge body content is not parsed", () => {
+      const head =
+        '<html><head><link rel="alternate" type="application/rss+xml" href="/feed.xml" title="Head Feed"></head>';
+      const hugeBody = `<body>${"<div>item</div>".repeat(10000)}</body></html>`;
+
+      const result = findMetaFeeds(head + hugeBody, baseUrl);
+
+      expect(result).toHaveLength(1);
+      expect(result[0].title).toBe("Head Feed");
+    });
+
+    it("should cap discovered feeds at MAX_DISCOVERED_FEEDS", () => {
+      const links = Array.from(
+        { length: 60 },
+        (_, i) =>
+          `<link rel="alternate" type="application/rss+xml" href="/feed-${i}.xml">`,
+      ).join("");
+      const html = `<html><head>${links}</head></html>`;
+
+      const result = findMetaFeeds(html, baseUrl);
+
+      expect(result).toHaveLength(50);
+    });
+
     it("should fallback to string parsing on HTML parse error", async () => {
       // Mock parse function to throw error
       await vi.resetModules();
@@ -435,5 +495,18 @@ describe("discovery/html", () => {
         expect(result[0].url).toBe("https://example.com/feed.xml");
       },
     );
+
+    it("should not misinterpret <linkedin> or <link-card> as <link> tags", () => {
+      const html = `
+        <linkedin rel="alternate" type="application/rss+xml" href="/not-a-feed.xml">
+        <link-card rel="alternate" type="application/rss+xml" href="/not-a-feed2.xml">
+        <link rel="alternate" type="application/rss+xml" href="/feed.xml">
+      `;
+
+      const result = findMetaFeedsWithStringParsing(html, baseUrl);
+
+      expect(result).toHaveLength(1);
+      expect(result[0].url).toBe("https://example.com/feed.xml");
+    });
   });
 });

@@ -267,7 +267,7 @@ describe("Security Integration Tests", () => {
   });
 
   describe("Regex Security", () => {
-    it.skip("TODO: resist ReDoS attacks in findMetaFeeds function", () => {
+    it("should resist ReDoS attacks in findMetaFeeds function", () => {
       // Test ReDoS vulnerability in current regex pattern
       // The current regex /<link[^>]*(?:...)[^>]*>/gi has [^>]* quantifiers that can cause exponential backtracking
 
