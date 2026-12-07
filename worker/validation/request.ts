@@ -17,7 +17,9 @@ export function parseRequestBody(
     });
   }
 
-  const { url: targetUrl } = body as { url?: unknown };
+  const targetUrl = Object.hasOwn(body, "url")
+    ? (body as { url?: unknown }).url
+    : undefined;
   if (!targetUrl || typeof targetUrl !== "string" || targetUrl.trim() === "") {
     return err({
       type: "MISSING_URL" as const,
@@ -32,19 +34,23 @@ export function parseRequestBody(
  * Normalizes URL by adding https if no protocol is specified
  */
 export function normalizeUrl(url: string): Result<string, ValidationError> {
-  // Handle edge cases first
-  if (!url || url.trim() === "") {
+  const trimmed = url.trim();
+  if (!trimmed) {
     return err({
       type: "INVALID_URL_FORMAT" as const,
       message: "Invalid URL format",
     });
   }
 
-  // Special handling for obviously invalid formats
+  const hasHttpProtocol = /^https?:\/\//i.test(trimmed);
   if (
-    url.includes("://") &&
-    !url.startsWith("http://") &&
-    !url.startsWith("https://")
+    !hasHttpProtocol &&
+    (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ||
+      trimmed.startsWith("://") ||
+      /^https?:\/(?!\/)/i.test(trimmed) ||
+      /^https?:?$/i.test(trimmed) ||
+      trimmed.endsWith("://") ||
+      /^(?:javascript|data|vbscript|file|blob|about|mailto):/i.test(trimmed))
   ) {
     return err({
       type: "INVALID_URL_FORMAT" as const,
@@ -52,15 +58,7 @@ export function normalizeUrl(url: string): Result<string, ValidationError> {
     });
   }
 
-  // Handle incomplete URLs
-  if (url === "http:/" || url === "https:/" || url.endsWith("://")) {
-    return err({
-      type: "INVALID_URL_FORMAT" as const,
-      message: "Invalid URL format",
-    });
-  }
-
-  const normalizedUrl = url.startsWith("http") ? url : `https://${url}`;
+  const normalizedUrl = hasHttpProtocol ? trimmed : `https://${trimmed}`;
 
   // Validate that the normalized URL is properly formed
   return safeCreateUrl(normalizedUrl)
@@ -124,15 +122,19 @@ async function readTextWithLimit(
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw new BodyTooLargeError(`Request body exceeds ${maxBytes} bytes`);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new BodyTooLargeError(`Request body exceeds ${maxBytes} bytes`);
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } finally {
+    reader.releaseLock();
   }
   const bytes = new Uint8Array(total);
   let offset = 0;

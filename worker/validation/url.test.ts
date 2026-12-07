@@ -286,6 +286,7 @@ describe("validation/url", () => {
         it.each([
           "http://localhost./",
           "http://LOCALHOST./",
+          "http://localhost../",
           "http://foo.localhost/",
           "http://a.b.localhost./",
         ])("should block %s as localhost", (url) => {
@@ -298,6 +299,12 @@ describe("validation/url", () => {
           "http://metadata.google.internal/",
           "http://metadata.google.internal./",
           "http://service.INTERNAL/",
+          "http://host.localdomain/",
+          "http://router.home.arpa/",
+          "http://mylocal/",
+          "http://metadata/",
+          "http://not-a-valid-url/",
+          "http://a..b.example.com/",
         ])("should block internal-only hostname %s", (url) => {
           expectBlocked(url, "Access to internal hostnames is not permitted");
         });
@@ -307,7 +314,7 @@ describe("validation/url", () => {
           "http://local.example.com/",
           "http://internal.example.com/",
           "http://localhost.example.com/",
-          "http://mylocal/",
+          "http://mylocal.example.com/",
         ])("should still allow public hostname %s", (url) => {
           expectAllowed(url);
         });
@@ -321,8 +328,12 @@ describe("validation/url", () => {
           "http://100.127.255.255/",
           "http://192.0.0.1/",
           "http://192.0.0.255/",
+          "http://192.0.2.1/",
+          "http://192.88.99.1/",
           "http://198.18.0.1/",
           "http://198.19.255.255/",
+          "http://198.51.100.1/",
+          "http://203.0.113.1/",
           "http://224.0.0.1/",
           "http://239.255.255.255/",
           "http://240.0.0.1/",
@@ -343,6 +354,7 @@ describe("validation/url", () => {
         it.each([
           "http://0xa9fea9fe/",
           "http://169.254.169.254./",
+          "http://169.254.169.254../",
           "http://0/",
         ])("should block obfuscated private address %s", (url) => {
           expectBlocked(url);
@@ -398,6 +410,12 @@ describe("validation/url", () => {
           "http://[64:ff9b::8.8.8.8]/",
           "http://[2002:7f00:1::]/",
           "http://[2002::1]/",
+          "http://[2001:0000:4136:e378:8000:63bf:3fff:fdd2]/",
+          "http://[2001:2::1]/",
+          "http://[2001:10::1]/",
+          "http://[2001:20::1]/",
+          "http://[2001:db8::1]/",
+          "http://[3fff:0::1]/",
         ])("should block non-public IPv6 address %s", (url) => {
           expectBlocked(url, "Access to private IP addresses is not permitted");
         });

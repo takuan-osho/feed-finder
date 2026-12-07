@@ -108,6 +108,16 @@ describe("validation/request", () => {
         expect(result.error.message).toBe("URL is required");
       }
     });
+
+    it("should ignore inherited prototype properties named url", () => {
+      const proto = { url: "https://example.com" };
+      const body = Object.create(proto) as Record<string, unknown>;
+      const result = parseRequestBody(body);
+      expect(result.isErr()).toBe(true);
+      if (result.isErr()) {
+        expect(result.error.type).toBe("MISSING_URL");
+      }
+    });
   });
 
   describe("normalizeUrl", () => {
@@ -183,6 +193,54 @@ describe("validation/request", () => {
       expect(result.isOk()).toBe(true);
       if (result.isOk()) {
         expect(result.value).toBe("https://example.com:8080");
+      }
+    });
+
+    it("should trim leading and trailing whitespace", () => {
+      const result = normalizeUrl("  https://example.com/feed  ");
+      expect(result.isOk()).toBe(true);
+      if (result.isOk()) {
+        expect(result.value).toBe("https://example.com/feed");
+      }
+    });
+
+    it("should preserve uppercase HTTP(S) schemes", () => {
+      const result = normalizeUrl("HTTPS://example.com");
+      expect(result.isOk()).toBe(true);
+      if (result.isOk()) {
+        expect(result.value).toBe("HTTPS://example.com");
+      }
+    });
+
+    it("should add https:// to domains starting with http (e.g. httpbin.org)", () => {
+      const result = normalizeUrl("httpbin.org");
+      expect(result.isOk()).toBe(true);
+      if (result.isOk()) {
+        expect(result.value).toBe("https://httpbin.org");
+      }
+    });
+
+    it("should allow query parameters containing ://", () => {
+      const result = normalizeUrl("example.com?next=https://a.com");
+      expect(result.isOk()).toBe(true);
+      if (result.isOk()) {
+        expect(result.value).toBe("https://example.com?next=https://a.com");
+      }
+    });
+
+    it.each([
+      "file:///etc/passwd",
+      "javascript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "http",
+      "https",
+      "http:",
+      "https:",
+    ])("should reject non-HTTP(S) or incomplete input %s", (input) => {
+      const result = normalizeUrl(input);
+      expect(result.isErr()).toBe(true);
+      if (result.isErr()) {
+        expect(result.error.type).toBe("INVALID_URL_FORMAT");
       }
     });
   });
