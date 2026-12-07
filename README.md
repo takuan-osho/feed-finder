@@ -4,7 +4,7 @@ A web application that automatically discovers RSS and Atom feeds from any websi
 
 [![Status](https://img.shields.io/badge/Status-Production%20Ready-green)](https://feedfinder.takuan-osho.com)
 [![React](https://img.shields.io/badge/React-19-blue)](#)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-blue)](#)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7-blue)](#)
 
 ## Demo
 
@@ -22,15 +22,15 @@ https://feedfinder.takuan-osho.com
 
 - **Frontend**: React 19 + TypeScript + Vite
 - **UI**: shadcn/ui + TailwindCSS v4
-- **Backend**: Cloudflare Workers
-- **Testing**: Vitest (63 tests passing)
-- **Code Quality**: Vite+ (Oxlint + Oxfmt) + lefthook
+- **Backend**: Cloudflare Workers (`cf` CLI)
+- **Testing**: Vitest
+- **Code Quality**: Vite+ (`vp check`: Oxlint + Oxfmt) + lefthook
 - **Error Handling**: neverthrow
 
 ## Requirements
 
-- Node.js 20.19.4 or higher
-- npm or yarn
+- Node.js `^22.23.0`, `^24.22.0`, or `>=26.12.0` (see `.node-version`)
+- npm
 
 ## Quick Start
 
@@ -66,7 +66,13 @@ npm run test
 # Run tests (single run)
 npm run test:run
 
-# Lint code
+# Run format and lint checks (Oxfmt + Oxlint)
+npm run check
+
+# Run Cloudflare typegen and TypeScript type checking
+npm run typecheck
+
+# Lint code only
 npm run lint
 
 # Deploy to Cloudflare Workers
@@ -79,35 +85,39 @@ npm run deploy
 feed-finder/
 ├── src/                    # Frontend source
 │   ├── components/         # React components
-│   │   ├── ui/            # Base UI components
-│   │   ├── SearchForm.tsx # Search form component
+│   │   ├── ui/             # Base UI components
+│   │   ├── SearchForm.tsx  # Search form component
 │   │   └── ResultDisplay.tsx # Results display
-│   ├── lib/               # Utility functions
-│   └── App.tsx            # Main app component
-├── worker/                # Cloudflare Workers
-│   ├── index.ts          # API implementation
-│   └── *.test.ts         # Test files
-├── .kiro/specs/          # Project specifications
-└── .github/workflows/    # CI/CD configuration
+│   ├── lib/                # Utility functions and Zod schemas
+│   └── App.tsx             # Main app component
+├── shared/                 # Shared TypeScript types (frontend & worker)
+├── worker/                 # Cloudflare Workers API
+│   ├── index.ts            # Worker entrypoint
+│   ├── config.ts           # Allowed origins, limits, and feed MIME types
+│   ├── discovery/          # HTML meta-tag & common-path feed discovery
+│   ├── http/               # CORS, rate limiting, error responses
+│   ├── net/                # Safe outbound fetch with SSRF/redirect guards
+│   └── validation/         # Request & target URL validation
+├── cloudflare.config.ts    # Cloudflare Workers configuration (`cf` CLI)
+└── .github/workflows/      # CI/CD configuration
 ```
 
 ## Testing
 
-This project follows Test-Driven Development (TDD):
+This project follows Test-Driven Development (TDD) with automated Vitest suites covering:
 
-- **63 tests** all passing
-- **Performance tests** for parallel processing
-- **Bundle optimization tests**
-- **Security tests** (SSRF, XSS protection)
+- **Unit & integration tests** for HTML parsing, common-path discovery, and Worker API routes
+- **Component & accessibility tests** (React Testing Library, WCAG 2.2 checks)
+- **Security & convention tests** (SSRF, URL scheme validation, CSP/security headers, and repository conventions)
 
 ## Configuration
 
 ### Adding Allowed Domains
 
-Add domains to the `ALLOWED_ORIGINS` array in `worker/index.ts`:
+Add domains to the `ALLOWED_ORIGINS` array in `worker/config.ts`:
 
 ```typescript
-const ALLOWED_ORIGINS = [
+export const ALLOWED_ORIGINS = [
   "http://localhost:5173",
   "https://yourdomain.com", // Add your domain
 ];
