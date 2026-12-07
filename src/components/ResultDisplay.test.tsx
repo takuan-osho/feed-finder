@@ -402,6 +402,77 @@ describe("ResultDisplay", () => {
       });
     });
 
+    it("should keep copied state for the latest item when copying two feeds rapidly", async () => {
+      const twoFeedsResult: SearchResult = {
+        success: true,
+        feeds: [
+          {
+            url: "https://example.com/feed1.xml",
+            title: "Feed 1",
+            type: "RSS",
+            discoveryMethod: "meta-tag",
+          },
+          {
+            url: "https://example.com/feed2.xml",
+            title: "Feed 2",
+            type: "Atom",
+            discoveryMethod: "common-path",
+          },
+        ],
+        searchedUrl: "https://example.com",
+        totalFound: 2,
+      };
+      render(<ResultDisplay result={twoFeedsResult} />);
+
+      const copyBtn1 = screen.getByLabelText(
+        /Copy the URL of Feed 1 to the clipboard/,
+      );
+      const copyBtn2 = screen.getByLabelText(
+        /Copy the URL of Feed 2 to the clipboard/,
+      );
+
+      fireEvent.click(copyBtn1);
+      await vi.waitFor(() => {
+        expect(copyBtn1).toHaveTextContent("Copied");
+      });
+
+      vi.advanceTimersByTime(1500);
+      fireEvent.click(copyBtn2);
+      await vi.waitFor(() => {
+        expect(copyBtn2).toHaveTextContent("Copied");
+      });
+
+      // Advancing past the first timer (500ms) must not clear the second copied state
+      vi.advanceTimersByTime(600);
+      expect(copyBtn2).toHaveTextContent("Copied");
+
+      // After full 2000ms from second click, it resets
+      vi.advanceTimersByTime(1400);
+      await vi.waitFor(() => {
+        expect(copyBtn2).toHaveTextContent("Copy URL");
+      });
+    });
+
+    it("should mark button icons as aria-hidden", () => {
+      render(<ResultDisplay result={successResult} />);
+
+      const openButton = screen.getByLabelText(
+        /Open the feed for Example Feed in a new tab/,
+      );
+      const copyButton = screen.getByLabelText(
+        /Copy the URL of Example Feed to the clipboard/,
+      );
+
+      expect(openButton.querySelector("svg")).toHaveAttribute(
+        "aria-hidden",
+        "true",
+      );
+      expect(copyButton.querySelector("svg")).toHaveAttribute(
+        "aria-hidden",
+        "true",
+      );
+    });
+
     it("should not copy directly from repeated keydown events", () => {
       render(<ResultDisplay result={successResult} />);
 

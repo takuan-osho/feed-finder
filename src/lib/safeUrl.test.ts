@@ -21,6 +21,8 @@ describe("isHttpUrl", () => {
     "blob:https://example.com/0000",
     "not-a-valid-url",
     "/relative/feed.xml",
+    "https://user:pass@example.com/feed.xml",
+    "https://trusted.com@evil.com/feed.xml",
     "",
   ])("should reject %j", (url) => {
     expect(isHttpUrl(url)).toBe(false);

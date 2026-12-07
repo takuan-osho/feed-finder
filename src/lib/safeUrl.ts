@@ -16,5 +16,13 @@ const safeParseUrl = Result.fromThrowable(
  */
 export function isHttpUrl(url: string): boolean {
   const result = safeParseUrl(url);
-  return result.isOk() && HTTP_PROTOCOLS.includes(result.value.protocol);
+  if (result.isErr()) {
+    return false;
+  }
+  const parsed = result.value;
+  return (
+    HTTP_PROTOCOLS.includes(parsed.protocol) &&
+    parsed.username === "" &&
+    parsed.password === ""
+  );
 }
