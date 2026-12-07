@@ -1,7 +1,7 @@
 "use client";
 
 import { CheckCircle, Copy, ExternalLink, Info, XCircle } from "lucide-react";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -16,13 +16,31 @@ interface ResultDisplayProps {
 
 export function ResultDisplay({ result, error }: ResultDisplayProps) {
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
+  const copyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const resultId = useId();
 
+  useEffect(() => {
+    return () => {
+      if (copyTimeoutRef.current !== null) {
+        clearTimeout(copyTimeoutRef.current);
+      }
+    };
+  }, []);
+
   const handleCopyUrl = async (url: string) => {
+    if (!navigator.clipboard?.writeText) {
+      return;
+    }
     try {
       await navigator.clipboard.writeText(url);
+      if (copyTimeoutRef.current !== null) {
+        clearTimeout(copyTimeoutRef.current);
+      }
       setCopiedUrl(url);
-      setTimeout(() => setCopiedUrl(null), 2000);
+      copyTimeoutRef.current = setTimeout(() => {
+        setCopiedUrl(null);
+        copyTimeoutRef.current = null;
+      }, 2000);
     } catch (err) {
       console.error("Failed to copy URL:", err);
     }
@@ -203,7 +221,7 @@ function FeedCard({
               className="app-control border focus:outline-none focus:ring-2 focus:ring-offset-2"
               aria-label={`Open the feed for ${feed.title || feed.url} in a new tab`}
             >
-              <ExternalLink className="h-4 w-4 mr-2" />
+              <ExternalLink className="h-4 w-4 mr-2" aria-hidden="true" />
               Open feed
             </Button>
 
@@ -221,12 +239,12 @@ function FeedCard({
             >
               {isUrlCopied ? (
                 <>
-                  <CheckCircle className="h-4 w-4 mr-2" />
+                  <CheckCircle className="h-4 w-4 mr-2" aria-hidden="true" />
                   Copied
                 </>
               ) : (
                 <>
-                  <Copy className="h-4 w-4 mr-2" />
+                  <Copy className="h-4 w-4 mr-2" aria-hidden="true" />
                   Copy URL
                 </>
               )}

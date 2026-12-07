@@ -175,4 +175,77 @@ describe("Bundle Optimization Tests", () => {
       });
     });
   });
+
+  describe("Search Behavior and Error Handling", () => {
+    it("should display only a single alert when API returns an error", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: false,
+        json: vi.fn().mockResolvedValue({
+          success: false,
+          error: "Unable to access the requested URL. Please try again later.",
+        }),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      render(<App />);
+
+      const input = screen.getByLabelText(/Website URL/);
+      fireEvent.change(input, { target: { value: "example.com" } });
+      fireEvent.submit(input.closest("form")!);
+
+      await waitFor(() => {
+        const alerts = screen.getAllByRole("alert");
+        expect(alerts).toHaveLength(1);
+        expect(alerts[0]).toHaveTextContent(
+          "Unable to access the requested URL. Please try again later.",
+        );
+      });
+    });
+
+    it("should handle non-JSON error responses gracefully", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: false,
+        json: vi.fn().mockRejectedValue(new SyntaxError("Unexpected token <")),
+      });
+      vi.stubGlobal("fetch", fetchMock);
+
+      render(<App />);
+
+      const input = screen.getByLabelText(/Website URL/);
+      fireEvent.change(input, { target: { value: "example.com" } });
+      fireEvent.submit(input.closest("form")!);
+
+      await waitFor(() => {
+        const alerts = screen.getAllByRole("alert");
+        expect(alerts).toHaveLength(1);
+        expect(alerts[0]).toHaveTextContent("An unexpected error occurred");
+      });
+    });
+
+    it("should abort in-flight search request on unmount", async () => {
+      let capturedSignal: AbortSignal | undefined;
+      const fetchMock = vi.fn().mockImplementation(
+        (_url: string, init?: RequestInit) =>
+          new Promise(() => {
+            capturedSignal = init?.signal ?? undefined;
+          }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const { unmount } = render(<App />);
+      const input = screen.getByLabelText(/Website URL/);
+
+      fireEvent.change(input, { target: { value: "example.com" } });
+      fireEvent.submit(input.closest("form")!);
+
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      });
+      expect(capturedSignal?.aborted).toBe(false);
+
+      unmount();
+
+      expect(capturedSignal?.aborted).toBe(true);
+    });
+  });
 });

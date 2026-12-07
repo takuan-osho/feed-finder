@@ -52,4 +52,16 @@ describe("http/rateLimit", () => {
     expect(log["msg"]).toBe("rate_limited");
     expect(log).not.toHaveProperty("request_id");
   });
+
+  it("falls back to 'unknown' when cf-connecting-ip is blank", async () => {
+    const limit = vi.fn(async () => ({ success: true }));
+    const blankIpRequest = new Request("https://test.com/api/search-feeds", {
+      method: "POST",
+      headers: { "cf-connecting-ip": "   " },
+    });
+
+    await isRateLimited(blankIpRequest, { RATE_LIMITER: { limit } });
+
+    expect(limit).toHaveBeenCalledWith({ key: "unknown" });
+  });
 });

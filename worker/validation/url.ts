@@ -17,7 +17,12 @@ const ALLOWED_PROTOCOLS = ["http:", "https:"];
 const ALLOWED_PORTS = ["80", "443", "8080", "8443"];
 
 /** Suffixes that only resolve on internal networks (e.g. metadata.google.internal) */
-const INTERNAL_HOSTNAME_SUFFIXES = [".local", ".internal"];
+const INTERNAL_HOSTNAME_SUFFIXES = [
+  ".local",
+  ".internal",
+  ".localdomain",
+  ".home.arpa",
+];
 
 type Cidr = readonly [network: number, prefixLength: number];
 
@@ -35,8 +40,12 @@ const IPV4_BLOCKED_RANGES: readonly Cidr[] = [
   [ipv4(169, 254, 0, 0), 16], // link-local / cloud metadata service
   [ipv4(172, 16, 0, 0), 12], // private
   [ipv4(192, 0, 0, 0), 24], // IETF protocol assignments
+  [ipv4(192, 0, 2, 0), 24], // TEST-NET-1
+  [ipv4(192, 88, 99, 0), 24], // 6to4 Relay Anycast
   [ipv4(192, 168, 0, 0), 16], // private
   [ipv4(198, 18, 0, 0), 15], // benchmarking
+  [ipv4(198, 51, 100, 0), 24], // TEST-NET-2
+  [ipv4(203, 0, 113, 0), 24], // TEST-NET-3
   [ipv4(224, 0, 0, 0), 4], // multicast
   [ipv4(240, 0, 0, 0), 4], // reserved, includes 255.255.255.255
 ];
@@ -48,7 +57,13 @@ const IPV6_BLOCKED_PREFIXES: readonly (readonly [number[], number])[] = [
   [[0xff00], 8], // multicast
   [[0, 0, 0, 0, 0, 0xffff], 96], // IPv4-mapped
   [[0x64, 0xff9b, 0, 0, 0, 0], 96], // NAT64
+  [[0x2001, 0x0000], 32], // Teredo tunneling
+  [[0x2001, 0x0002], 48], // Benchmarking
+  [[0x2001, 0x0010], 28], // ORCHID
+  [[0x2001, 0x0020], 28], // ORCHIDv2
+  [[0x2001, 0x0db8], 32], // Documentation
   [[0x2002], 16], // 6to4
+  [[0x3fff, 0x0000], 20], // Documentation (RFC 9637)
 ];
 
 /**
@@ -195,8 +210,15 @@ function checkIpv4(address: number): Result<void, ValidationError> {
 
 function checkHostname(rawHostname: string): Result<void, ValidationError> {
   const lowered = rawHostname.toLowerCase();
-  // Strip one trailing dot so "localhost." and "host.internal." are caught
-  const hostname = lowered.endsWith(".") ? lowered.slice(0, -1) : lowered;
+  // Strip trailing dots so "localhost.", "localhost..", and "host.internal.." are caught
+  const hostname = lowered.replace(/\.+$/, "");
+
+  if (!hostname || hostname.includes("..")) {
+    return err({
+      type: "URL_NOT_PERMITTED" as const,
+      message: "Access to internal hostnames is not permitted",
+    });
+  }
 
   if (hostname.startsWith("[") && hostname.endsWith("]")) {
     return checkIpv6(hostname);
@@ -211,7 +233,10 @@ function checkHostname(rawHostname: string): Result<void, ValidationError> {
     return err(localhostError());
   }
 
-  if (INTERNAL_HOSTNAME_SUFFIXES.some((suffix) => hostname.endsWith(suffix))) {
+  if (
+    INTERNAL_HOSTNAME_SUFFIXES.some((suffix) => hostname.endsWith(suffix)) ||
+    !hostname.includes(".")
+  ) {
     return err({
       type: "URL_NOT_PERMITTED" as const,
       message: "Access to internal hostnames is not permitted",

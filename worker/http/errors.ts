@@ -33,7 +33,10 @@ export function generateErrorId(): string {
   return errorId;
 }
 
-export function createErrorResponse(error: AppError): Response {
+export function createErrorResponse(
+  error: AppError,
+  requestId?: string,
+): Response {
   // Log detailed error information for debugging (server-side only)
   const errorId = generateErrorId();
   logger.error(
@@ -41,6 +44,7 @@ export function createErrorResponse(error: AppError): Response {
       error_id: errorId,
       error_type: error.type,
       details: error.message,
+      ...(requestId !== undefined ? { request_id: requestId } : {}),
     },
     "error_response",
   );
@@ -84,7 +88,7 @@ export function createErrorResponse(error: AppError): Response {
       case "TIMEOUT_ERROR":
         return 408;
       case "FETCH_FAILED":
-        return error.message.includes("404") ? 404 : 502;
+        return error.status === 404 || error.message === "HTTP 404" ? 404 : 502;
       default:
         return 500;
     }

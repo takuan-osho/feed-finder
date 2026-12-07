@@ -67,6 +67,7 @@ describe("static asset security headers (public/_headers)", () => {
     expect(csp["base-uri"]).toEqual(["'self'"]);
     expect(csp["form-action"]).toEqual(["'self'"]);
     expect(csp["frame-ancestors"]).toEqual(["'none'"]);
+    expect(csp["upgrade-insecure-requests"]).toEqual([]);
   });
 
   it("sets clickjacking, sniffing, referrer and transport headers", () => {
@@ -105,5 +106,9 @@ describe("index.html is compatible with the Content-Security-Policy", () => {
   it("loads the theme bootstrap script from the same origin", () => {
     expect(indexHtml).toContain('<script src="/theme-init.js"></script>');
     expect(existsSync(resolve(rootDir, "public/theme-init.js"))).toBe(true);
+  });
+
+  it("does not preload raw .tsx source modules", () => {
+    expect(indexHtml).not.toMatch(/<link[^>]+rel=["']modulepreload["'][^>]*\.tsx/i);
   });
 });

@@ -43,6 +43,11 @@ export function addSecurityHeaders(
     "max-age=31536000; includeSubDomains",
   );
 
+  // Prevent caching of dynamic API responses and error payloads
+  if (!headers.has("Cache-Control")) {
+    headers.set("Cache-Control", "no-store");
+  }
+
   addVaryOrigin(headers);
 
   // Add CORS headers with proper origin validation
@@ -69,7 +74,15 @@ export function handleCorsPreflightRequest(request: Request): Response {
   const origin = request.headers.get("Origin");
 
   if (!origin || !ALLOWED_ORIGINS.includes(origin)) {
-    return new Response(null, { status: 403 });
+    return new Response(null, {
+      status: 403,
+      headers: {
+        "X-Content-Type-Options": "nosniff",
+        "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
+        "Cache-Control": "no-store",
+        Vary: "Origin",
+      },
+    });
   }
 
   const headers = new Headers({
@@ -77,6 +90,8 @@ export function handleCorsPreflightRequest(request: Request): Response {
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
     "Access-Control-Max-Age": "86400",
+    "X-Content-Type-Options": "nosniff",
+    "Strict-Transport-Security": "max-age=31536000; includeSubDomains",
     Vary: "Origin",
   });
 

@@ -102,11 +102,10 @@ describe("Accessibility Tests (WCAG 2.2)", () => {
 
       expect(icons.length).toBeGreaterThan(0);
 
-      // TODO: Enable after adding aria-hidden="true" to decorative SVGs in production.
-      // const hiddenIcons = Array.from(icons).filter(icon =>
-      //   icon.getAttribute('aria-hidden') === 'true'
-      // );
-      // expect(hiddenIcons.length).toBeGreaterThan(0);
+      const hiddenIcons = Array.from(icons).filter(
+        (icon) => icon.getAttribute("aria-hidden") === "true",
+      );
+      expect(hiddenIcons.length).toBeGreaterThan(0);
     });
   });
 

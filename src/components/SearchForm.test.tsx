@@ -92,6 +92,36 @@ describe("SearchForm URL Validation", () => {
       // Should call onSubmit with normalized URL
       expect(mockOnSubmit).toHaveBeenCalledWith("https://example.technology");
     });
+
+    it.each([
+      "not-a-valid-url",
+      "file:///etc/passwd",
+      "ftp://example.com",
+      "javascript:alert(1)",
+      "https://user:pass@example.com",
+      "https://example.com/" + "a".repeat(2050),
+    ])("should reject invalid or disallowed input %s", async (inputValue) => {
+      render(<SearchForm onSubmit={mockOnSubmit} isLoading={false} />);
+
+      const input = screen.getByLabelText(/Website URL/);
+      fireEvent.change(input, { target: { value: inputValue } });
+      fireEvent.submit(input.closest("form")!);
+
+      await waitFor(() => {
+        expect(screen.getByRole("alert")).toBeInTheDocument();
+      });
+      expect(mockOnSubmit).not.toHaveBeenCalled();
+    });
+
+    it("should ignore form submission while isLoading is true", () => {
+      render(<SearchForm onSubmit={mockOnSubmit} isLoading={true} />);
+
+      const input = screen.getByLabelText(/Website URL/);
+      fireEvent.change(input, { target: { value: "example.com" } });
+      fireEvent.submit(input.closest("form")!);
+
+      expect(mockOnSubmit).not.toHaveBeenCalled();
+    });
   });
 
   describe("keyboard handling", () => {

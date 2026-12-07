@@ -115,6 +115,30 @@ describe("http/errors", () => {
       expect(response.status).toBe(404);
     });
 
+    it("should not map FETCH_FAILED with 404 substring in message to 404 when status is not 404", async () => {
+      const error = {
+        type: "FETCH_FAILED" as const,
+        message: "Redirect target 4040 failed",
+        status: 502,
+      };
+
+      const response = createErrorResponse(error);
+
+      expect(response.status).toBe(502);
+    });
+
+    it("should include request_id in error log when provided", () => {
+      createErrorResponse(
+        { type: "NETWORK_ERROR" as const, message: "Connection failed" },
+        "ray-err-1",
+      );
+
+      const parsed = JSON.parse(consoleErrorSpy.mock.calls[0][0] as string) as {
+        request_id?: string;
+      };
+      expect(parsed.request_id).toBe("ray-err-1");
+    });
+
     it("should handle NETWORK_ERROR", async () => {
       const error = {
         type: "NETWORK_ERROR" as const,

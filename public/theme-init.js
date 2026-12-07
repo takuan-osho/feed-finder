@@ -6,11 +6,17 @@
   const lightThemeColor = "#f8fafc";
   const darkThemeColor = "#0b1118";
 
+  let storedTheme = null;
   try {
-    const storedTheme = localStorage.getItem(storageKey);
-    const prefersDark = window.matchMedia(
-      "(prefers-color-scheme: dark)",
-    ).matches;
+    storedTheme = localStorage.getItem(storageKey);
+  } catch {
+    storedTheme = null;
+  }
+
+  try {
+    const prefersDark =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(prefers-color-scheme: dark)").matches;
     const theme =
       storedTheme === "light" || storedTheme === "dark"
         ? storedTheme

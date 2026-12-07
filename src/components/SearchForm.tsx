@@ -17,14 +17,13 @@ import { Input } from "@/components/ui/input";
 interface SearchFormProps {
   onSubmit: (url: string) => void;
   isLoading?: boolean;
-  error?: string | null;
 }
 
-export function SearchForm({
-  onSubmit,
-  isLoading = false,
-  error,
-}: SearchFormProps) {
+const MAX_URL_LENGTH = 2048;
+const VALID_URL_MESSAGE =
+  "Please enter a valid URL (e.g., example.com or https://example.com)";
+
+export function SearchForm({ onSubmit, isLoading = false }: SearchFormProps) {
   const [url, setUrl] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement>(null);
@@ -38,25 +37,63 @@ export function SearchForm({
   }, [validationError]);
 
   const validateUrlSafe = (input: string): Result<string, string> => {
-    if (!input.trim()) {
+    const trimmed = input.trim();
+    if (!trimmed) {
       return err("Please enter a URL");
     }
 
-    // Basic URL validation using URL API - allow with or without protocol
-    const trimmed = input.trim();
+    if (trimmed.length > MAX_URL_LENGTH) {
+      return err(`URL is too long (maximum ${MAX_URL_LENGTH} characters)`);
+    }
+
     const hasProtocol = /^https?:\/\//i.test(trimmed);
+    if (
+      !hasProtocol &&
+      (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed) ||
+        trimmed.startsWith("://") ||
+        /^https?:\/(?!\/)/i.test(trimmed) ||
+        /^https?:?$/i.test(trimmed) ||
+        trimmed.endsWith("://") ||
+        /^(?:javascript|data|vbscript|file|blob|about|mailto):/i.test(trimmed))
+    ) {
+      return err(VALID_URL_MESSAGE);
+    }
+
     const testUrl = hasProtocol ? trimmed : `https://${trimmed}`;
 
     const safeCreateUrl = Result.fromThrowable(
       () => new URL(testUrl),
-      () =>
-        "Please enter a valid URL (e.g., example.com or https://example.com)",
+      () => VALID_URL_MESSAGE,
     );
 
-    return safeCreateUrl().map(() => testUrl);
+    return safeCreateUrl().andThen((parsed) => {
+      if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+        return err(VALID_URL_MESSAGE);
+      }
+      if (parsed.username !== "" || parsed.password !== "") {
+        return err(VALID_URL_MESSAGE);
+      }
+      const hostname = parsed.hostname.replace(/\.+$/, "");
+      const isIpv6 = hostname.startsWith("[") && hostname.endsWith("]");
+      if (
+        !hostname ||
+        hostname.includes("..") ||
+        (!isIpv6 && !hostname.includes("."))
+      ) {
+        return err(VALID_URL_MESSAGE);
+      }
+      return Result.fromThrowable(
+        () => testUrl,
+        () => VALID_URL_MESSAGE,
+      )();
+    });
   };
 
   const submitUrl = (input: string): void => {
+    if (isLoading) {
+      return;
+    }
+
     const result = validateUrlSafe(input);
 
     if (result.isErr()) {
@@ -102,13 +139,7 @@ export function SearchForm({
               onChange={handleUrlChange}
               disabled={isLoading}
               className="app-input h-12 w-full rounded-lg border px-4 shadow-inner transition-colors focus:ring-2 focus:outline-none"
-              aria-describedby={
-                validationError
-                  ? "url-error"
-                  : error
-                    ? "submit-error"
-                    : "url-help"
-              }
+              aria-describedby={validationError ? "url-error" : "url-help"}
               aria-invalid={validationError ? "true" : "false"}
             />
           </fieldset>
@@ -126,21 +157,6 @@ export function SearchForm({
                 className="text-red-800 dark:text-red-100"
               >
                 {validationError}
-              </AlertDescription>
-            </Alert>
-          )}
-
-          {error && (
-            <Alert
-              variant="destructive"
-              className="border-red-200 bg-red-50 text-red-900 dark:border-red-500/30 dark:bg-red-950/40 dark:text-red-100"
-              role="alert"
-            >
-              <AlertDescription
-                id="submit-error"
-                className="text-red-800 dark:text-red-100"
-              >
-                {error}
               </AlertDescription>
             </Alert>
           )}

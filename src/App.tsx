@@ -1,5 +1,5 @@
 import { Moon, Rss, Sun } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 
 import { SearchForm } from "@/components/SearchForm";
 import { Button } from "@/components/ui/button";
@@ -20,12 +20,25 @@ function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
 
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
 
+  useEffect(() => {
+    return () => {
+      abortControllerRef.current?.abort();
+    };
+  }, []);
+
   const handleSearch = async (url: string) => {
+    abortControllerRef.current?.abort();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const currentRequestId = ++requestIdRef.current;
+
     setIsLoading(true);
     setError(null);
     setSearchResult(null);
@@ -37,9 +50,14 @@ function App() {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({ url }),
+        signal: controller.signal,
       });
 
-      const data: unknown = await response.json();
+      const data: unknown = await response.json().catch(() => null);
+
+      if (requestIdRef.current !== currentRequestId) {
+        return;
+      }
 
       if (!response.ok) {
         setError(parseApiError(data));
@@ -48,12 +66,19 @@ function App() {
 
       const validatedResult = parseSearchResult(data);
       setSearchResult(validatedResult);
-    } catch {
-      setError(
-        "An error occurred while searching for feeds. Please try again later.",
-      );
+    } catch (err) {
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
+      if (requestIdRef.current === currentRequestId) {
+        setError(
+          "An error occurred while searching for feeds. Please try again later.",
+        );
+      }
     } finally {
-      setIsLoading(false);
+      if (requestIdRef.current === currentRequestId) {
+        setIsLoading(false);
+      }
     }
   };
 
@@ -108,11 +133,7 @@ function App() {
             </section>
 
             <section>
-              <SearchForm
-                onSubmit={handleSearch}
-                isLoading={isLoading}
-                error={error}
-              />
+              <SearchForm onSubmit={handleSearch} isLoading={isLoading} />
             </section>
 
             <Suspense

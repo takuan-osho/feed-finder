@@ -1,10 +1,58 @@
-import { ResultAsync } from "neverthrow";
+import { err, ok, Result, ResultAsync } from "neverthrow";
 
-import { fetchText } from "../net/fetch";
+import { MAX_DISCOVERED_FEEDS } from "../config";
+import { fetchTextWithUrl } from "../net/fetch";
 import type { FeedDiscoveryError, FeedResult } from "../types";
 import { validateTargetUrl } from "../validation/url";
 import { tryCommonPaths } from "./commonPaths";
 import { findMetaFeeds } from "./html";
+
+async function runParallelDiscovery(
+  targetUrl: string,
+): Promise<Result<FeedResult[], FeedDiscoveryError>> {
+  const [htmlResult, commonResult] = await Promise.all([
+    fetchTextWithUrl(targetUrl),
+    tryCommonPaths(targetUrl),
+  ]);
+
+  if (htmlResult.isOk()) {
+    const { text, finalUrl } = htmlResult.value;
+    const metaFeeds = text === null ? [] : findMetaFeeds(text, finalUrl);
+    const commonFeeds = commonResult.isOk() ? commonResult.value : [];
+
+    const feeds: FeedResult[] = [];
+    const foundUrls = new Set<string>();
+
+    for (const feed of metaFeeds) {
+      if (!foundUrls.has(feed.url)) {
+        foundUrls.add(feed.url);
+        feeds.push(feed);
+        if (feeds.length >= MAX_DISCOVERED_FEEDS) {
+          return ok(feeds);
+        }
+      }
+    }
+
+    for (const feed of commonFeeds) {
+      if (!foundUrls.has(feed.url)) {
+        foundUrls.add(feed.url);
+        feeds.push(feed);
+        if (feeds.length >= MAX_DISCOVERED_FEEDS) {
+          return ok(feeds);
+        }
+      }
+    }
+
+    return ok(feeds);
+  }
+
+  // HTML fetch failed: return common-path feeds if any were found, otherwise propagate error.
+  if (commonResult.isOk() && commonResult.value.length > 0) {
+    return ok(commonResult.value.slice(0, MAX_DISCOVERED_FEEDS));
+  }
+
+  return err(commonResult.isErr() ? commonResult.error : htmlResult.error);
+}
 
 /**
  * Discover feeds from a target URL using multiple strategies
@@ -17,43 +65,8 @@ export function discoverFeeds(
       type: "FETCH_FAILED",
       message: validationError.message,
     }))
-    .asyncAndThen((validatedUrl) => {
-      // Run HTML fetch and common paths discovery in parallel
-      // fetchText bounds the body size and keeps the timeout running while
-      // the body is read; non-text responses yield null (no meta feeds)
-      const htmlFetchPromise = fetchText(validatedUrl.href).map((html) =>
-        html === null ? [] : findMetaFeeds(html, validatedUrl.href),
-      );
-
-      const commonPathsPromise = tryCommonPaths(validatedUrl.href);
-
-      // Combine both approaches in parallel
-      return ResultAsync.combine([htmlFetchPromise, commonPathsPromise])
-        .map(([metaFeeds, commonFeeds]) => {
-          const feeds: FeedResult[] = [];
-          const foundUrls = new Set<string>();
-
-          // Add meta feeds first
-          metaFeeds.forEach((feed) => {
-            if (!foundUrls.has(feed.url)) {
-              foundUrls.add(feed.url);
-              feeds.push(feed);
-            }
-          });
-
-          // Add common path feeds
-          commonFeeds.forEach((feed) => {
-            if (!foundUrls.has(feed.url)) {
-              foundUrls.add(feed.url);
-              feeds.push(feed);
-            }
-          });
-
-          return feeds;
-        })
-        .orElse(() => {
-          // Fallback: if HTML fetch fails, try only common paths
-          return tryCommonPaths(validatedUrl.href);
-        });
-    });
+    .asyncAndThen(
+      (validatedUrl) =>
+        new ResultAsync(runParallelDiscovery(validatedUrl.href)),
+    );
 }

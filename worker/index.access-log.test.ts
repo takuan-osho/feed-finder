@@ -95,4 +95,16 @@ describe("worker access log", () => {
     const access = findHttpAccess([logSpy, warnSpy, errSpy]);
     expect(access?.request_id).toBe("abc123-xyz");
   });
+
+  it("truncates excessively long route paths in access logs", async () => {
+    const { default: worker } = await import("./index");
+    const longPath = "/" + "a".repeat(300);
+    const request = new Request(`https://test.com${longPath}`, {
+      method: "GET",
+    });
+    await worker.fetch(request);
+
+    const access = findHttpAccess([logSpy, warnSpy, errSpy]);
+    expect(access?.route).toHaveLength(200);
+  });
 });
