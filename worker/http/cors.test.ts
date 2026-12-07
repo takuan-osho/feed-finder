@@ -150,6 +150,17 @@ describe("http/cors", () => {
       expect(result.headers.get("Custom-Header")).toBe("custom-value");
       expect(result.headers.get("Content-Type")).toBe("text/plain");
       expect(result.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(result.headers.get("Cache-Control")).toBe("no-store");
+    });
+
+    it("should preserve explicit Cache-Control header if already set", () => {
+      const originalResponse = new Response("test", {
+        headers: { "Cache-Control": "public, max-age=60" },
+      });
+
+      const result = addSecurityHeaders(originalResponse);
+
+      expect(result.headers.get("Cache-Control")).toBe("public, max-age=60");
     });
   });
 
@@ -175,6 +186,10 @@ describe("http/cors", () => {
         "Content-Type",
       );
       expect(result.headers.get("Access-Control-Max-Age")).toBe("86400");
+      expect(result.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(result.headers.get("Strict-Transport-Security")).toContain(
+        "max-age=31536000",
+      );
       expect(result.headers.get("Vary")).toBe("Origin");
     });
 
@@ -189,6 +204,9 @@ describe("http/cors", () => {
       const result = handleCorsPreflightRequest(request);
 
       expect(result.status).toBe(403);
+      expect(result.headers.get("Vary")).toBe("Origin");
+      expect(result.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(result.headers.get("Cache-Control")).toBe("no-store");
     });
 
     it("should reject preflight request without origin", () => {

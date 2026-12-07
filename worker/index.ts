@@ -23,7 +23,10 @@ import { validateTargetUrl } from "./validation/url";
 /**
  * Handle feed search requests
  */
-async function handleFeedSearch(request: Request): Promise<Response> {
+async function handleFeedSearch(
+  request: Request,
+  requestId?: string,
+): Promise<Response> {
   const result = await checkJsonContentType(request.headers)
     .andThen(checkContentLength)
     .asyncAndThen(() => readJsonBody(request))
@@ -42,7 +45,7 @@ async function handleFeedSearch(request: Request): Promise<Response> {
 
   return result.match(
     (successData) => Response.json(successData),
-    (error) => createErrorResponse(error),
+    (error) => createErrorResponse(error, requestId),
   );
 }
 
@@ -64,7 +67,7 @@ async function dispatch(
           request,
         );
       }
-      const response = await handleFeedSearch(request);
+      const response = await handleFeedSearch(request, requestId);
       return addSecurityHeaders(response, request);
     }
     return addSecurityHeaders(
@@ -76,17 +79,21 @@ async function dispatch(
   return addSecurityHeaders(new Response(null, { status: 404 }), request);
 }
 
+const MAX_LOG_ROUTE_LENGTH = 200;
+
 /**
  * Main Worker entry point
  */
 export default {
   async fetch(request: Request, env: RateLimitEnv = {}): Promise<Response> {
     const start = Date.now();
-    const url = new URL(request.url);
     const requestId = request.headers.get("cf-ray") ?? undefined;
+    let route = "/invalid";
 
     let response: Response;
     try {
+      const url = new URL(request.url);
+      route = url.pathname.slice(0, MAX_LOG_ROUTE_LENGTH);
       response = await dispatch(request, url, env, requestId);
     } catch (error) {
       response = addSecurityHeaders(
@@ -97,7 +104,7 @@ export default {
 
     logAccess({
       method: request.method,
-      route: url.pathname,
+      route,
       status_code: response.status,
       duration_ms: Date.now() - start,
       request_id: requestId,

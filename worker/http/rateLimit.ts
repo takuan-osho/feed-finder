@@ -25,7 +25,7 @@ export async function isRateLimited(
   const limiter = env.RATE_LIMITER;
   if (!limiter) return false;
 
-  const key = request.headers.get("cf-connecting-ip") ?? FALLBACK_KEY;
+  const key = request.headers.get("cf-connecting-ip")?.trim() || FALLBACK_KEY;
   try {
     const { success } = await limiter.limit({ key });
     return !success;
