@@ -1,11 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { FETCH_TIMEOUT_MS, MAX_REDIRECTS, MAX_RESPONSE_BYTES } from "../config";
+import {
+  FETCH_TIMEOUT_MS,
+  MAX_REDIRECTS,
+  MAX_RESPONSE_BYTES,
+  MAX_URL_LENGTH,
+} from "../config";
 import {
   fetchText,
+  fetchTextWithUrl,
   isTextLikeContentType,
   readBodyWithLimit,
   safeFetch,
+  safeFetchWithUrl,
 } from "./fetch";
 
 // Mock fetch globally
@@ -819,6 +826,90 @@ describe("net/fetch", () => {
 
       expect(clearTimeoutSpy).toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
+  describe("connection cleanup, redirect URL tracking, and strict MIME checks", () => {
+    it.each([404, 500])(
+      "should cancel response body on HTTP %i error to avoid leaking connections",
+      async (status) => {
+        const errorResponse = new Response("error body", { status });
+        const cancelSpy = vi.spyOn(errorResponse.body!, "cancel");
+        mockFetch.mockResolvedValueOnce(errorResponse);
+
+        const result = await safeFetch("https://example.com/");
+
+        expect(result.isErr()).toBe(true);
+        expect(cancelSpy).toHaveBeenCalled();
+      },
+    );
+
+    it("should reject redirect Location exceeding MAX_URL_LENGTH", async () => {
+      const longUrl = "https://example.com/" + "a".repeat(MAX_URL_LENGTH);
+      const redirectResponse = new Response(null, {
+        status: 302,
+        headers: { Location: longUrl },
+      });
+      mockFetch.mockResolvedValueOnce(redirectResponse);
+
+      const result = await safeFetch("https://example.com/");
+
+      expect(result.isErr()).toBe(true);
+      if (result.isErr()) {
+        expect(result.error.type).toBe("FETCH_FAILED");
+        expect(result.error.message).toContain("maximum length");
+      }
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it("should return finalUrl from safeFetchWithUrl after redirects", async () => {
+      mockFetch
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 301,
+            headers: { Location: "https://blog.example.com/posts/" },
+          }),
+        )
+        .mockResolvedValueOnce(new Response("ok", { status: 200 }));
+
+      const result = await safeFetchWithUrl("https://example.com/");
+
+      expect(result.isOk()).toBe(true);
+      if (result.isOk()) {
+        expect(result.value.finalUrl).toBe("https://blog.example.com/posts/");
+      }
+    });
+
+    it("should return finalUrl from fetchTextWithUrl after redirects", async () => {
+      mockFetch
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 302,
+            headers: { Location: "https://blog.example.com/" },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response("<html></html>", {
+            status: 200,
+            headers: { "content-type": "text/html" },
+          }),
+        );
+
+      const result = await fetchTextWithUrl("https://example.com/");
+
+      expect(result.isOk()).toBe(true);
+      if (result.isOk()) {
+        expect(result.value.text).toBe("<html></html>");
+        expect(result.value.finalUrl).toBe("https://blog.example.com/");
+      }
+    });
+
+    it.each([
+      "image/svg+xml",
+      'application/octet-stream; name="a.html"',
+      "application/xml-dtd",
+    ])("should reject non-document MIME type %s", (contentType) => {
+      expect(isTextLikeContentType(contentType)).toBe(false);
     });
   });
 });

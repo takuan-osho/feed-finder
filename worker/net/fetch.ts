@@ -4,6 +4,7 @@ import {
   FETCH_TIMEOUT_MS,
   MAX_REDIRECTS,
   MAX_RESPONSE_BYTES,
+  MAX_URL_LENGTH,
   USER_AGENT,
 } from "../config";
 import type { FeedDiscoveryError } from "../types";
@@ -38,15 +39,18 @@ function nextHop(
   if (location === null) {
     return err(fetchFailed("Redirect without Location header"));
   }
-  return resolveLocation(location, currentUrl).andThen((target) =>
-    validateTargetUrl(target)
+  return resolveLocation(location, currentUrl).andThen((target) => {
+    if (target.length > MAX_URL_LENGTH) {
+      return err(fetchFailed("Redirect target URL exceeds maximum length"));
+    }
+    return validateTargetUrl(target)
       .map((url) => url.href)
       .mapErr((validationError) =>
         fetchFailed(
           `Redirect target not permitted: ${validationError.message}`,
         ),
-      ),
-  );
+      );
+  });
 }
 
 /**
@@ -71,7 +75,7 @@ function fetchFollowingRedirects(
   url: string,
   options: RequestInit,
   signal: AbortSignal,
-): ResultAsync<Response, FeedDiscoveryError> {
+): ResultAsync<{ response: Response; finalUrl: string }, FeedDiscoveryError> {
   const init: RequestInit = {
     ...options,
     redirect: "manual",
@@ -110,10 +114,13 @@ function fetchFollowingRedirects(
   const follow = (
     hopUrl: string,
     redirectsLeft: number,
-  ): ResultAsync<Response, FeedDiscoveryError> =>
+  ): ResultAsync<
+    { response: Response; finalUrl: string },
+    FeedDiscoveryError
+  > =>
     fetchHop(hopUrl).andThen((response) => {
       if (!REDIRECT_STATUSES.has(response.status)) {
-        return ok(response);
+        return ok({ response, finalUrl: hopUrl });
       }
       discardBody(response);
       if (redirectsLeft === 0) {
@@ -124,16 +131,28 @@ function fetchFollowingRedirects(
       );
     });
 
-  return follow(url, MAX_REDIRECTS).andThen((response) => {
+  return follow(url, MAX_REDIRECTS).andThen(({ response, finalUrl }) => {
     if (!response.ok) {
+      discardBody(response);
       return err({
         type: "FETCH_FAILED" as const,
         message: `HTTP ${response.status}`,
         status: response.status,
       });
     }
-    return ok(response);
+    return ok({ response, finalUrl });
   });
+}
+
+/**
+ * Safe fetch wrapper returning both the response and the final resolved URL
+ * after following validated redirects.
+ */
+export function safeFetchWithUrl(
+  url: string,
+  options: RequestInit = {},
+): ResultAsync<{ response: Response; finalUrl: string }, FeedDiscoveryError> {
+  return withTimeout((signal) => fetchFollowingRedirects(url, options, signal));
 }
 
 /**
@@ -148,7 +167,7 @@ export function safeFetch(
   url: string,
   options: RequestInit = {},
 ): ResultAsync<Response, FeedDiscoveryError> {
-  return withTimeout((signal) => fetchFollowingRedirects(url, options, signal));
+  return safeFetchWithUrl(url, options).map(({ response }) => response);
 }
 
 const bodyTimeout = (): FeedDiscoveryError => ({
@@ -187,8 +206,10 @@ async function readBody(
         cancel();
         return err(bodyTimeout());
       }
-      const chunk = await Promise.race([reader.read(), aborted]);
+      const readPromise = reader.read();
+      const chunk = await Promise.race([readPromise, aborted]);
       if (chunk === "aborted") {
+        readPromise.catch(() => undefined);
         cancel();
         return err(bodyTimeout());
       }
@@ -216,6 +237,11 @@ async function readBody(
     );
   } finally {
     signal?.removeEventListener("abort", onAbort);
+    try {
+      reader.releaseLock();
+    } catch {
+      // Ignore if already released/closed
+    }
   }
 }
 
@@ -233,6 +259,14 @@ export function readBodyWithLimit(
   return new ResultAsync(readBody(response, maxBytes, signal));
 }
 
+const TEXT_LIKE_APPLICATION_TYPES = new Set([
+  "application/xhtml+xml",
+  "application/xml",
+  "application/rss+xml",
+  "application/atom+xml",
+  "application/rdf+xml",
+]);
+
 /**
  * Whether a Content-Type may hold an HTML/XML document worth parsing.
  * A missing Content-Type is treated as text.
@@ -241,9 +275,40 @@ export function isTextLikeContentType(contentType: string | null): boolean {
   if (!contentType) {
     return true;
   }
-  const type = contentType.toLowerCase();
+  const mediaType = (contentType.split(";")[0] ?? "").trim().toLowerCase();
+  if (!mediaType) {
+    return true;
+  }
   return (
-    type.startsWith("text/") || type.includes("html") || type.includes("xml")
+    mediaType.startsWith("text/") || TEXT_LIKE_APPLICATION_TYPES.has(mediaType)
+  );
+}
+
+/**
+ * Fetches a page, returning both the bounded UTF-8 text (or null when
+ * non-text) and the final resolved URL after following redirects.
+ */
+export function fetchTextWithUrl(
+  url: string,
+): ResultAsync<{ text: string | null; finalUrl: string }, FeedDiscoveryError> {
+  return withTimeout((signal) =>
+    fetchFollowingRedirects(url, {}, signal).andThen(
+      ({
+        response,
+        finalUrl,
+      }): ResultAsync<
+        { text: string | null; finalUrl: string },
+        FeedDiscoveryError
+      > => {
+        if (!isTextLikeContentType(response.headers.get("content-type"))) {
+          discardBody(response);
+          return okAsync({ text: null, finalUrl });
+        }
+        return readBodyWithLimit(response, MAX_RESPONSE_BYTES, signal).map(
+          (text) => ({ text, finalUrl }),
+        );
+      },
+    ),
   );
 }
 
@@ -256,15 +321,5 @@ export function isTextLikeContentType(contentType: string | null): boolean {
 export function fetchText(
   url: string,
 ): ResultAsync<string | null, FeedDiscoveryError> {
-  return withTimeout((signal) =>
-    fetchFollowingRedirects(url, {}, signal).andThen(
-      (response): ResultAsync<string | null, FeedDiscoveryError> => {
-        if (!isTextLikeContentType(response.headers.get("content-type"))) {
-          discardBody(response);
-          return okAsync(null);
-        }
-        return readBodyWithLimit(response, MAX_RESPONSE_BYTES, signal);
-      },
-    ),
-  );
+  return fetchTextWithUrl(url).map(({ text }) => text);
 }
