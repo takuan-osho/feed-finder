@@ -65,6 +65,7 @@ export default defineConfig({
       "no-unused-private-class-members": "error",
       "no-unused-vars": "error",
       "react/exhaustive-deps": "warn",
+      "react/no-danger": "error",
       "react/rules-of-hooks": "error",
       "use-isnan": "error",
       "for-direction": "error",

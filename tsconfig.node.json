@@ -27,6 +27,7 @@
     "vite.config.ts",
     "cloudflare.config.ts",
     "vite.config.test.ts",
-    "securityHeaders.test.ts"
+    "securityHeaders.test.ts",
+    "repoConventions.test.ts"
   ]
 }
