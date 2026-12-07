@@ -82,9 +82,9 @@ export function resolveFeedUrl(href: string, baseUrl: string): string | null {
  * Extract feed type title from MIME type
  */
 export function extractFeedTypeTitle(type: string): "RSS" | "Atom" {
-  const lowerType = type.toLowerCase();
-  if (lowerType.includes("rss")) return "RSS";
-  if (lowerType.includes("atom")) return "Atom";
+  const mediaType = type.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (mediaType.includes("rss")) return "RSS";
+  if (mediaType.includes("atom")) return "Atom";
   return "RSS"; // default fallback
 }
 
@@ -286,7 +286,7 @@ function parseLinkSection(
   return {
     url: feedUrl,
     title: sanitizeFeedTitle(feedInfo.title),
-    type: feedInfo.type.includes("atom") ? "Atom" : "RSS",
+    type: extractFeedTypeTitle(feedInfo.type),
     discoveryMethod: "meta-tag",
   };
 }

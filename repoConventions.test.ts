@@ -6,8 +6,11 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { FeedResultSchema } from "./src/lib/schemas";
 import { buttonVariants } from "./src/lib/variants";
 import viteConfig from "./vite.config";
+import { SUPPORTED_FEED_TYPES } from "./worker/config";
+import { extractFeedTypeTitle } from "./worker/discovery/html";
 
 const rootDir = dirname(fileURLToPath(import.meta.url));
 
@@ -198,6 +201,46 @@ describe("repository conventions", () => {
           const widthPx = extractMinSizePx(classes, "width");
           expect(widthPx).toBeGreaterThanOrEqual(24);
         }
+      }
+    });
+  });
+
+  describe("feed-type classification and test parity", () => {
+    it("strips MIME parameters before classifying feed types", () => {
+      expect(extractFeedTypeTitle("application/atom+xml; profile=rss")).toBe(
+        "Atom",
+      );
+      expect(extractFeedTypeTitle("application/rss+xml; profile=atom")).toBe(
+        "RSS",
+      );
+    });
+
+    it("centralizes feed-type classification without inline atom/rss ternaries", () => {
+      const htmlSrc = readFileSync(
+        resolve(rootDir, "worker/discovery/html.ts"),
+        "utf8",
+      );
+      const commonPathsSrc = readFileSync(
+        resolve(rootDir, "worker/discovery/commonPaths.ts"),
+        "utf8",
+      );
+
+      expect(htmlSrc).not.toMatch(/\.includes\(["']atom["']\)\s*\?/);
+      expect(commonPathsSrc).not.toMatch(/\.includes\(["']atom["']\)\s*\?/);
+
+      const allowedTypes = new Set<string>(FeedResultSchema.shape.type.options);
+      for (const mimeType of SUPPORTED_FEED_TYPES) {
+        expect(allowedTypes.has(extractFeedTypeTitle(mimeType))).toBe(true);
+      }
+    });
+
+    it("covers every FeedResult type option in worker/types.test.ts", () => {
+      const typesTestSrc = readFileSync(
+        resolve(rootDir, "worker/types.test.ts"),
+        "utf8",
+      );
+      for (const feedType of FeedResultSchema.shape.type.options) {
+        expect(typesTestSrc).toContain(`"${feedType}"`);
       }
     });
   });

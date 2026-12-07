@@ -4,6 +4,7 @@ import { MAX_DISCOVERED_FEEDS, SUPPORTED_FEED_TYPES } from "../config";
 import { safeFetchWithUrl } from "../net/fetch";
 import type { FeedDiscoveryError, FeedResult } from "../types";
 import { validateTargetUrl } from "../validation/url";
+import { extractFeedTypeTitle } from "./html";
 
 /**
  * Try to discover feeds from common feed paths
@@ -71,7 +72,7 @@ export function tryCommonPaths(
           return {
             url: finalUrl,
             title: `${path} feed`,
-            type: mediaType.includes("atom") ? "Atom" : "RSS",
+            type: extractFeedTypeTitle(mediaType),
             discoveryMethod: "common-path",
           } as FeedResult;
         }
