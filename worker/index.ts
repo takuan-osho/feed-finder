@@ -1,3 +1,5 @@
+import { ResultAsync } from "neverthrow";
+
 import { discoverFeeds } from "./discovery";
 import { addSecurityHeaders, handleCorsPreflightRequest } from "./http/cors";
 import {
@@ -10,6 +12,7 @@ import {
   type RateLimitEnv,
 } from "./http/rateLimit";
 import { logAccess } from "./observability/logger";
+import { withSpan } from "./observability/tracing";
 import {
   checkContentLength,
   checkJsonContentType,
@@ -26,6 +29,7 @@ import { validateTargetUrl } from "./validation/url";
 async function handleFeedSearch(
   request: Request,
   requestId?: string,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   const result = await checkJsonContentType(request.headers)
     .andThen(checkContentLength)
@@ -34,13 +38,34 @@ async function handleFeedSearch(
     .andThen(checkUrlLength)
     .andThen(normalizeUrl)
     .andThen(validateTargetUrl)
-    .andThen((validatedUrl) =>
-      discoverFeeds(validatedUrl.href).map((feeds) => ({
-        success: true,
-        searchedUrl: validatedUrl.href,
-        totalFound: feeds.length,
-        feeds,
-      })),
+    .andThen(
+      (validatedUrl) =>
+        new ResultAsync(
+          // Custom span for the discovery work (outbound fetches are
+          // auto-instrumented as child spans). Target host only, never the
+          // full URL, to keep attribute cardinality and privacy in check.
+          withSpan(
+            ctx,
+            "feed_discovery",
+            { "server.address": validatedUrl.hostname },
+            async (span) => {
+              const result = await discoverFeeds(validatedUrl.href);
+              span?.setAttribute(
+                "feed_discovery.outcome",
+                result.isOk() ? "ok" : "error",
+              );
+              if (result.isOk()) {
+                span?.setAttribute("feed_discovery.count", result.value.length);
+              }
+              return result.map((feeds) => ({
+                success: true,
+                searchedUrl: validatedUrl.href,
+                totalFound: feeds.length,
+                feeds,
+              }));
+            },
+          ),
+        ),
     );
 
   return result.match(
@@ -54,6 +79,7 @@ async function dispatch(
   url: URL,
   env: RateLimitEnv,
   requestId: string | undefined,
+  ctx?: ExecutionContext,
 ): Promise<Response> {
   if (request.method === "OPTIONS") {
     return handleCorsPreflightRequest(request);
@@ -67,7 +93,7 @@ async function dispatch(
           request,
         );
       }
-      const response = await handleFeedSearch(request, requestId);
+      const response = await handleFeedSearch(request, requestId, ctx);
       return addSecurityHeaders(response, request);
     }
     return addSecurityHeaders(
@@ -85,7 +111,11 @@ const MAX_LOG_ROUTE_LENGTH = 200;
  * Main Worker entry point
  */
 export default {
-  async fetch(request: Request, env: RateLimitEnv = {}): Promise<Response> {
+  async fetch(
+    request: Request,
+    env: RateLimitEnv = {},
+    ctx?: ExecutionContext,
+  ): Promise<Response> {
     const start = Date.now();
     const requestId = request.headers.get("cf-ray") ?? undefined;
     let route = "/invalid";
@@ -94,7 +124,7 @@ export default {
     try {
       const url = new URL(request.url);
       route = url.pathname.slice(0, MAX_LOG_ROUTE_LENGTH);
-      response = await dispatch(request, url, env, requestId);
+      response = await dispatch(request, url, env, requestId, ctx);
     } catch (error) {
       response = addSecurityHeaders(
         createUnhandledExceptionResponse(error, requestId),
