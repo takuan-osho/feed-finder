@@ -24,8 +24,13 @@ const formatLine = (level: string, o: object): string => {
   delete stripped["time"];
   return JSON.stringify({
     level,
+    // OTel semantic-convention aliases (OpenTelemetry-first): new queries
+    // and other backends should use these names; legacy fields stay for
+    // existing dashboards/alerts.
+    severity_text: level.toUpperCase(),
     ts: new Date().toISOString(),
     service: "feed-finder",
+    "service.name": "feed-finder",
     ...stripped,
   });
 };
@@ -60,9 +65,13 @@ export const logAccess = (fields: AccessFields): void => {
   const status = fields.status_code;
   const payload = {
     event: "http_access",
+    "event.name": "http_access",
     method: fields.method,
+    "http.request.method": fields.method,
     route: fields.route,
+    "http.route": fields.route,
     status_code: status,
+    "http.response.status_code": status,
     duration_ms: Math.round(fields.duration_ms),
     ...(fields.request_id !== undefined
       ? { request_id: fields.request_id }
