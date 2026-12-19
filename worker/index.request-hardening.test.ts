@@ -77,7 +77,9 @@ describe("POST /api/search-feeds request hardening", () => {
     it("rejects a request with no content-type header at all", async () => {
       const request = new Request(ENDPOINT, {
         method: "POST",
-        body: new Blob([JSON.stringify({ url: "https://victim.example" })]),
+        body: new TextEncoder().encode(
+          JSON.stringify({ url: "https://victim.example" }),
+        ),
       });
       expect(request.headers.get("content-type")).toBeNull();
 
