@@ -22,13 +22,13 @@
     "check": "vp check src worker"
   },
   "dependencies": {
-    "@radix-ui/react-slot": "^1.5.4",
+    "@radix-ui/react-slot": "^1.5.6",
     "@tailwindcss/vite": "^4.3.5",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.95.0",
+    "lucide-react": "^1.96.0",
     "neverthrow": "^8.2.0",
-    "node-html-parser": "^9.0.22",
+    "node-html-parser": "^9.0.23",
     "pino": "^10.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
