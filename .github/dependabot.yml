@@ -36,10 +36,11 @@ updates:
     commit-message:
       prefix: "chore"
       include: "scope"
-    # Vite+ pins @voidzero-dev/vite-plus-core (aliased as vite), vitest, and
-    # @vitest/* in lockstep (also mirrored in package.json overrides). Ignore
-    # them here so Dependabot does not bump them independently of vite-plus;
-    # sync them when updating vite-plus (e.g., via `vp migrate`).
+    # `vite` (@voidzero-dev/vite-plus-core) and `vitest` are resolved directly
+    # from `vite-plus`'s dependencies rather than pinned in package.json or
+    # overrides, so Dependabot updates to `vite-plus` keep them in lockstep
+    # automatically. Keep `@vitest/*` (e.g. `@vitest/coverage-v8`) ignored so it
+    # is not bumped ahead of the `vitest` version bundled by `vite-plus`.
     ignore:
       - dependency-name: "vite"
       - dependency-name: "@voidzero-dev/vite-plus-*"
