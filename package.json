@@ -28,7 +28,7 @@
     "clsx": "^2.1.1",
     "lucide-react": "^1.96.0",
     "neverthrow": "^8.2.0",
-    "node-html-parser": "^9.0.23",
+    "node-html-parser": "^9.0.25",
     "pino": "^10.4.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -53,7 +53,7 @@
     "vite-plus": "1.12.0"
   },
   "overrides": {
-    "ws@8.21.0": "^8.23.1",
+    "ws@8.23.1": "^8.23.4",
     "uuid": "^14.0.0",
     "minimatch": "^11.0.5"
   }
